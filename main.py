@@ -29,6 +29,7 @@ SOL = makefun_bot.LAMPORTS_PER_SOL
 
 # Core crossing leg.
 CROSS_LAMPORTS = 52 * SOL          # first real-reserve level that arms a core buy
+CROSS_BAND_LAMPORTS = 18 * SOL     # a crossing blocked by full slots may retry in this band
 FAST_MAX_AGE_SLOTS = 3000          # created this recently ...
 FAST_MAX_TRADES = 120              # ... with at most this many trades = fast tier
 FAST_CAP_NUM = 92                  # fast tier spends 92/100 of the size cap,
@@ -150,9 +151,14 @@ def core_orders(state, batch, orders, pending_buys, free_cash):
             continue
         if curve.real_quote_reserves < CROSS_LAMPORTS:
             continue
-        decided.add(mint)
         if core_open >= MAX_CORE_OPEN or total_open >= caps["max_open_positions"]:
+            # Slots full: keep the crossing alive while reserves stay in the
+            # band, so a slot freeing up can still take it; past the band the
+            # move is mostly spent and the mint is decided for good.
+            if curve.real_quote_reserves > CROSS_LAMPORTS + CROSS_BAND_LAMPORTS:
+                decided.add(mint)
             continue
+        decided.add(mint)
         fast = (
             curve.created_slot is not None
             and state.slot - curve.created_slot <= FAST_MAX_AGE_SLOTS
